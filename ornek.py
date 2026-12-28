@@ -1,11 +1,11 @@
-"""Yöntemin sade sürümü: küçük bir örnek haritada iki amaçlı tam kapsama yolu bulur.
+"""Raporda anlatılan yöntem: küçük bir örnek haritada iki amaçlı tam kapsama yolu bulur.
 
   python ornek.py            # birkaç saniye; sonucu yazar ve ornek_sonuc.png dosyasını çizer
 
 Çözüm, serbest hücrelerin ziyaret sırasıdır (ilk hücre başlangıç, son hücre bitiş, ikisi de sabit).
 Ardışık iki hücre komşu değilse araya en kısa yol (BFS) girer.
 L = adım sayısı, T = dönüş sayısı (90 derece = 1, 180 derece = 2). İkisi birlikte en küçüklenir.
-Rapordaki sonuçlar bu dosyayla değil, yöntemin tam sürümüyle alınmıştır.
+Rapordaki tablolar aynı yöntemin beş deney haritasında 100'er koşusundan elde edilmiştir.
 """
 from collections import deque
 import numpy as np
@@ -84,22 +84,32 @@ class Izgara:
         return out
 
 
-def baslangic(h, rng):
-    """Her adımda en yakın gezilmemiş hücreye git; eşitlikte rastgele seç. Bitiş en sona bırakılır."""
-    kalan = set(range(h.K)) - {h.s, h.e}
-    X = [h.s]
-    while kalan:
-        k = np.array(sorted(kalan))
-        d = h.D[X[-1], k]
-        X.append(int(rng.choice(k[d == d.min()])))
-        kalan.remove(X[-1])
-    return np.array(X + [h.e])
+def baslangic(h):
+    """Her adımda en yakın gezilmemiş hücreye git; eşitlikte listedeki ilk hücreyi al. Bitiş en sona taşınır."""
+    X, gezildi = [h.s], np.zeros(h.K, bool)
+    gezildi[h.s] = True
+    while len(X) < h.K:
+        d = np.where(gezildi, h.K, h.D[X[-1]])
+        X.append(int(d.argmin()))
+        gezildi[X[-1]] = True
+    X = np.array(X)
+    j = int(np.flatnonzero(X == h.e)[0])
+    X[[-1, j]] = X[[j, -1]]
+    return X
 
 
-def hamle_yap(X, donor, rng):
+def konum_sec(X, D, rng):
+    """Yerel maliyet c_k = (d(k-1,k) + d(k,k+1)) / 2; ağırlık (c_k - 1 + eps)^0.5, olasılığın %5'i eşit dağıtılır."""
+    c = 0.5 * (D[X[:-2], X[1:-1]] + D[X[1:-1], X[2:]])
+    p = (c - 1 + 1e-6) ** 0.5
+    q = np.cumsum(0.05 / len(p) + 0.95 * p / p.sum())
+    return 1 + min(int(np.searchsorted(q, rng.random() * q[-1])), len(p) - 1)
+
+
+def hamle_yap(X, D, donor, rng):
     """Bilinen üç hamleden biri: ters çevirme, takas, donörden öğrenme. Uçlar değişmez."""
     K, Y = len(X), X.copy()
-    i, j = rng.integers(1, K - 1, size=2)
+    i, j = konum_sec(X, D, rng), rng.integers(1, K - 1)
     tur = rng.integers(3)
     if tur == 0:
         a, b = min(i, j), max(i, j)
@@ -118,7 +128,7 @@ def hamle_yap(X, donor, rng):
 def coz(h, tohum=0):
     rng = np.random.default_rng(tohum)
     R = referans_yonleri(N)
-    pop = np.array([baslangic(h, rng) for _ in range(N)])
+    pop = np.array([baslangic(h) for _ in range(N)])
     F = np.array([h.LT(X) for X in pop])
     ilk_cephe = sorted({tuple(F[i]) for i in baskin_siralama(F)[0]})
     for _ in range(NESIL):
@@ -130,7 +140,7 @@ def coz(h, tohum=0):
             w = np.exp(rng.uniform(np.log(0.05), np.log(5)))      # çocuğun dönüşe verdiği önem
             donor = pop[rng.integers(N)]
             for _ in range(HAMLE):
-                Y = hamle_yap(X, donor, rng)
+                Y = hamle_yap(X, h.D, donor, rng)
                 L2, T2 = h.LT(Y)
                 if L2 + w * T2 <= L + w * T:
                     X, L, T = Y, L2, T2
